@@ -30,10 +30,20 @@ jobs:
         run: python3 -m json.tool www/settings.json > /dev/null
 
       - name: Compile FPP
+        shell: bash
         run: |
           docker build --progress=plain -t fpp-test -f Docker/Dockerfile \
             --build-arg EXTRA_INSTALL_FLAG=--skip-clone \
-            --build-arg "FPPBRANCH=${GITHUB_REF_NAME}" .
+            --build-arg "FPPBRANCH=${GITHUB_REF_NAME}" . 2>&1 | tee build.log
+
+      # Annotations can be read without signing in; the full log cannot.
+      - name: Report the errors
+        if: failure()
+        run: |
+          annotate() { sed -e 's/%/%25/g' | cut -c1-400 | awk -v t="$1" 'BEGIN{printf "::error title=%s::",t}{printf "%s%%0A",$0}END{print ""}'; }
+          test -f build.log || exit 0
+          grep -nE 'error:|Error [0-9]|FATAL|fatal:|undefined reference|No rule to make' build.log | head -40 | annotate "Error lines"
+          tail -n 60 build.log | annotate "End of log"
 
       # VideoMask.cpp compiles to empty functions without libdrm, so a clean
       # build alone would not prove that the real code was compiled.
