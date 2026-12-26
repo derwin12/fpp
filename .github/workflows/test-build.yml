@@ -1,0 +1,51 @@
+name: Test build
+
+# Compiles the video-mask branch on 64-bit ARM, the way FPP's Docker image does.
+# Publishes nothing.
+
+on:
+  push:
+    branches:
+      - video-mask
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check settings.json
+        run: python3 -m json.tool www/settings.json > /dev/null
+
+      - name: Compile FPP
+        run: |
+          docker build --progress=plain -t fpp-test -f Docker/Dockerfile \
+            --build-arg EXTRA_INSTALL_FLAG=--skip-clone \
+            --build-arg "FPPBRANCH=${GITHUB_REF_NAME}" .
+
+      # VideoMask.cpp compiles to empty functions without libdrm, so a clean
+      # build alone would not prove that the real code was compiled.
+      - name: Check the build
+        run: |
+          docker run --rm --entrypoint /bin/bash fpp-test -c '
+            set -e
+            cd /opt/fpp/src
+            ls -l fppd libfpp.so mediaoutput/VideoMask.o
+            nm -C mediaoutput/VideoMask.o | grep -E "drmModeSetPlane|VideoMask::Show"
+            nm mediaoutput/VideoMask.o | grep -q drmModeSetPlane
+            if ldd -r libfpp.so 2>&1 | c++filt | grep "undefined symbol.*VideoMask"; then exit 1; fi
+            php -l ../www/api/controllers/options.php
+            php -l ../www/help/settings-av.php
+          '
