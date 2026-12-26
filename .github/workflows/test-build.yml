@@ -26,6 +26,12 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # fppversion.sh needs a release tag to describe, and a fork has none.
+      - name: Get the release tag
+        run: |
+          git fetch https://github.com/FalconChristmas/fpp.git refs/tags/10.6:refs/tags/10.6
+          git describe --tags --match='[0-9]*'
+
       - name: Check settings.json
         run: python3 -m json.tool www/settings.json > /dev/null
 
